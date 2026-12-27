@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><meta name="theme-color" content="#0c0c0b"><title>NOVA Desk</title><link rel="icon" href="../Nove-ai/icon-192.png"><link rel="apple-touch-icon" href="../Nove-ai/apple-touch-icon.png">
+<style>
+:root{--top:#0c0c0b;--bg:#191918;--panel:#232322;--panel2:#30302e;--line:#363633;--text:#f3f1ea;--muted:#a9a69b;--sel:#6fa8ff;--bad:#ff8f87;--ok:#5ee0ad}
+*{box-sizing:border-box}html{background:var(--bg)}body{margin:0;color:var(--text);font:16px/1.65 system-ui,"Noto Sans Arabic",sans-serif}[hidden]{display:none!important}
+main{max-width:760px;margin:0 auto;padding:16px 16px 60px}h1{font-size:24px;margin:0}h2{font-size:18px;margin:32px 0 10px}p{margin:0}
+button,input,textarea,select{font:inherit;color:inherit}button{min-height:44px;border:0;border-radius:14px;background:var(--panel2);padding:0 16px;cursor:pointer}button.go{background:var(--text);color:var(--bg);font-weight:600}button:disabled{opacity:.55}
+input,textarea{width:100%;border:1px solid var(--line);border-radius:14px;background:var(--panel);padding:11px 14px;margin:6px 0 14px}textarea{min-height:84px;resize:vertical;margin:10px 0}:focus-visible{outline:2px solid var(--sel);outline-offset:2px}
+header{display:flex;align-items:center;justify-content:space-between;margin-bottom:20px}.muted,small{color:var(--muted)}small{font-size:14px}#gate{max-width:440px;margin:9vh auto 0}#gate p{margin:8px 0 22px}.err{color:var(--bad);margin-top:12px}
+.lead{display:flex;align-items:baseline;flex-wrap:wrap}.lead b{font-size:56px;line-height:1.1;font-variant-numeric:tabular-nums;margin-inline-end:12px}.facts{display:flex;flex-wrap:wrap;margin-top:6px}.facts span{margin-inline-end:22px}.facts b{font-variant-numeric:tabular-nums}
+#days{width:100%;border-collapse:collapse;font-size:14px}#days td{padding:3px 0;font-variant-numeric:tabular-nums}#days td:first-child{width:56px;color:var(--muted)}#days td:last-child{width:46px;text-align:end}#days i{display:block;height:14px;min-width:2px;border-radius:0 0 0 0;background:var(--sel);border-end-end-radius:4px;border-start-end-radius:4px}
+.tabs{display:flex;flex-wrap:wrap;margin:0 -4px 6px}.tabs button{margin:4px}.tabs button[aria-pressed=true]{background:var(--text);color:var(--bg)}
+article{background:var(--panel);border-radius:18px;padding:14px 16px;margin-top:10px}article>p{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0}article .kind{font-weight:600}.complaint .kind{color:var(--bad)}.idea .kind{color:var(--sel)}article.done{opacity:.72}.rep{border-inline-start:2px solid var(--ok);padding-inline-start:10px}.acts{display:flex;flex-wrap:wrap;margin:8px -4px 0}.acts button{margin:4px}.del{color:var(--bad)}
+#phones div{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)}
+@media(prefers-color-scheme:light){:root{--bg:#f6f4ee;--panel:#fff;--panel2:#e9e6dd;--line:#dcd8cc;--text:#1b1a17;--muted:#5f5b50;--sel:#1f63c4;--bad:#b3261e;--ok:#13795b}}
+</style></head><body><main>
+<section id="gate"><h1>NOVA Desk</h1><p class="muted">المستخدمون والشكاوى والمقترحات. لك أنت فقط.</p><form id="login"><label>رابط الخادم<input id="url" dir="ltr" autocomplete="off" inputmode="url" placeholder="https://script.google.com/…/exec" required></label><label>كلمة السر<input id="pass" dir="ltr" type="password" autocomplete="current-password" required></label><button class="go" id="enter">دخول</button><p class="err" id="gerr" role="alert"></p></form></section>
+<section id="app" hidden><header><h1>NOVA Desk</h1><div><button id="again">تحديث</button> <button id="leave">خروج</button></div></header>
+<div class="lead"><b id="total">0</b><span>مستخدم حتى الآن</span></div><div class="facts" id="facts"></div><p class="err" id="aerr" role="alert"></p>
+<h2>الشكاوى والمقترحات</h2><div class="tabs" id="tabs"></div><div id="list"></div>
+<h2>من فتح NOVA كل يوم</h2><table id="days"><tbody></tbody></table>
+<h2>الهواتف والمتصفحات</h2><div id="phones"></div></section></main>
+<script>(() => {
+  const $ = (i) => document.getElementById(i), el = (n, c, x) => {
+    const e = document.createElement(n);
+    if (c) e.className = c;
+    if (x != null) e.textContent = x;
+    return e;
+  };
+  const store = { get(k) {
+    try {
+      return localStorage.getItem(k) || "";
+    } catch {
+      return "";
+    }
+  }, set(k, v) {
+    try {
+      v ? localStorage.setItem(k, v) : localStorage.removeItem(k);
+    } catch {
+    }
+  } };
+  const OK = /^https:\/\/script\.google\.com\/macros\/s\/[\w-]{20,200}\/exec$/;
+  let url = store.get("desk_url"), pass = store.get("desk_pass"), data = null, tab = "new";
+  const WHY = { password: "كلمة السر غير صحيحة.", busy: "الخادم مشغول، حاول بعد ثوانٍ.", missing: "الرسالة لم تعد موجودة.", server: "خطأ في الخادم. تأكد أنك شغّلت setup مرة." };
+  async function call(o) {
+    let r, j;
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 4e4);
+    try {
+      r = await fetch(url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(Object.assign({ k: "admin", pass }, o)), signal: ctl.signal });
+      j = await r.json();
+    } catch {
+      throw new Error("لم يرد الخادم. تأكد من الإنترنت، ومن أن الرابط منشور للجميع (Anyone).");
+    } finally {
+      clearTimeout(timer);
+    }
+    if (!j.ok) {
+      const e = new Error(WHY[j.error] || "لم يتم الطلب.");
+      e.code = j.error;
+      throw e;
+    }
+    return j;
+  }
+  async function load() {
+    $("again").disabled = $("enter").disabled = true;
+    $("aerr").textContent = $("gerr").textContent = "";
+    try {
+      data = await call({ do: "list" });
+      store.set("desk_url", url);
+      store.set("desk_pass", pass);
+      $("gate").hidden = true;
+      $("app").hidden = false;
+      draw();
+    } catch (e) {
+      if (e.code === "password") {
+        store.set("desk_pass", "");
+        $("gate").hidden = false;
+        $("app").hidden = true;
+      }
+      $($("app").hidden ? "gerr" : "aerr").textContent = e.message;
+    } finally {
+      $("again").disabled = $("enter").disabled = false;
+    }
+  }
+  const TABS = [["new", "جديدة", (m) => m.status !== "done"], ["complaint", "شكاوى", (m) => m.type === "complaint"], ["idea", "مقترحات", (m) => m.type === "idea"], ["done", "محلولة", (m) => m.status === "done"]];
+  function draw() {
+    $("total").textContent = data.total;
+    const f = $("facts");
+    f.textContent = "";
+    [["اليوم", data.today], ["آخر 7 أيام", data.week], ["رجعوا مرة ثانية", data.back]].forEach(([l, n]) => {
+      const s = el("span", "", l + " ");
+      s.appendChild(el("b", "", n));
+      f.appendChild(s);
+    });
+    const tb = $("tabs");
+    tb.textContent = "";
+    TABS.forEach(([k, l, fn]) => {
+      const b = el("button", "", `${l} ${data.list.filter(fn).length}`);
+      b.setAttribute("aria-pressed", String(k === tab));
+      b.onclick = () => {
+        tab = k;
+        draw();
+      };
+      tb.appendChild(b);
+    });
+    const box = $("list"), show = data.list.filter(TABS.find((x) => x[0] === tab)[2]);
+    box.textContent = "";
+    if (!show.length) box.appendChild(el("p", "muted", "لا توجد رسائل هنا."));
+    show.forEach((m) => box.appendChild(card(m)));
+    const body = $("days").tBodies[0], top = Math.max(1, ...data.days.map((d) => d.active));
+    body.textContent = "";
+    data.days.slice().reverse().forEach((d) => {
+      const r = el("tr"), c = el("td"), i = el("i");
+      i.style.width = d.active / top * 100 + "%";
+      c.appendChild(i);
+      r.append(el("td", "", d.day.slice(5).split("-").reverse().join("/")), c, el("td", "", d.active));
+      body.appendChild(r);
+    });
+    if (!data.days.length) body.appendChild(el("tr")).appendChild(el("td", "", "—"));
+    const ph = $("phones");
+    ph.textContent = "";
+    Object.entries(data.phones).sort((a, b) => b[1] - a[1]).slice(0, 12).forEach(([k, n]) => {
+      const d = el("div"), s = el("span", "", k);
+      s.dir = "ltr";
+      d.append(s, el("b", "", n));
+      ph.appendChild(d);
+    });
+  }
+  function card(m) {
+    const a = el("article", m.type + (m.status === "done" ? " done" : ""));
+    const h = el("div");
+    h.append(el("span", "kind", m.type === "idea" ? "اقتراح" : "شكوى"), el("small", "", " · ⁦" + m.at + "⁩"));
+    const p = el("p", "", m.text);
+    p.dir = "auto";
+    a.append(h, p);
+    if (m.contact) {
+      const c = el("p", "", "من: " + m.contact);
+      c.dir = "auto";
+      a.appendChild(c);
+    }
+    a.appendChild(el("small", "", `NOVA ${m.version} · ${m.phone}`));
+    if (m.reply) {
+      const r = el("p", "rep", m.reply);
+      r.dir = "auto";
+      a.appendChild(r);
+    }
+    const acts = el("div", "acts"), act = (x, c, fn) => {
+      const b = el("button", c, x);
+      b.onclick = () => fn(b);
+      acts.appendChild(b);
+      return b;
+    }, run = async (b, o, after) => {
+      b.disabled = true;
+      $("aerr").textContent = "";
+      try {
+        await call(Object.assign({ mid: m.mid }, o));
+        after();
+        draw();
+      } catch (e) {
+        b.disabled = false;
+        $("aerr").textContent = e.message;
+        $("aerr").scrollIntoView({ block: "center" });
+      }
+    };
+    act(m.status === "done" ? "إرجاعها جديدة" : "تم الحل", "", (b) => {
+      const st = m.status === "done" ? "new" : "done";
+      run(b, { do: "status", status: st }, () => {
+        m.status = st;
+      });
+    });
+    act(m.reply ? "تعديل الرد" : "رد", "", (b) => {
+      if (a.querySelector("textarea")) return;
+      const tx = el("textarea"), s = el("button", "go", "إرسال الرد");
+      tx.maxLength = 1500;
+      tx.value = m.reply || "";
+      tx.setAttribute("aria-label", "الرد");
+      s.onclick = () => {
+        const v = tx.value.trim();
+        if (v) run(s, { do: "reply", reply: v }, () => {
+          m.reply = v;
+        });
+      };
+      a.append(tx, s);
+      tx.focus();
+    });
+    act("حذف", "del", (b) => {
+      if (confirm("حذف هذه الرسالة نهائيًا؟")) run(b, { do: "delete" }, () => {
+        data.list = data.list.filter((x) => x !== m);
+      });
+    });
+    a.appendChild(acts);
+    return a;
+  }
+  $("login").onsubmit = (e) => {
+    e.preventDefault();
+    url = $("url").value.trim();
+    pass = $("pass").value.trim();
+    if (!OK.test(url)) {
+      $("gerr").textContent = "الرابط يجب أن يبدأ بـ script.google.com وينتهي بـ /exec";
+      return;
+    }
+    load();
+  };
+  $("again").onclick = load;
+  $("leave").onclick = () => {
+    store.set("desk_pass", "");
+    pass = "";
+    data = null;
+    $("pass").value = "";
+    $("list").textContent = "";
+    $("app").hidden = true;
+    $("gate").hidden = false;
+  };
+  $("url").value = url;
+  if (url && pass) load();
+  else if (!url) fetch("../Nove-ai/look.json", { cache: "no-cache" }).then((r) => r.json()).then((l) => {
+    if (l && OK.test(l.desk || "") && !$("url").value) $("url").value = l.desk;
+  }).catch(() => {
+  });
+})();
+</script></body></html>
